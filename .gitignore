@@ -1,0 +1,4 @@
+/crn
+.crn/index.sqlite
+*.sqlite
+.DS_Store
