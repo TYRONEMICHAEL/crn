@@ -3,6 +3,7 @@ package plist
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"text/template"
@@ -18,10 +19,22 @@ const plistTemplate = `<?xml version="1.0" encoding="UTF-8"?>
 	<string>{{.Label}}</string>
 	<key>ProgramArguments</key>
 	<array>
+		<string>/usr/bin/env</string>
+		<string>-u</string>
+		<string>CLAUDECODE</string>
+		<string>-u</string>
+		<string>CLAUDE_CODE_SESSION</string>
 		<string>/bin/bash</string>
 		<string>-c</string>
 		<string>{{.Command}}</string>
 	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>{{.EnvPATH}}</string>
+		<key>HOME</key>
+		<string>{{.EnvHOME}}</string>
+	</dict>
 {{- if .IsInterval}}
 	<key>StartInterval</key>
 	<integer>{{.Interval}}</integer>
@@ -62,10 +75,22 @@ const plistTemplateMultiCal = `<?xml version="1.0" encoding="UTF-8"?>
 	<string>{{.Label}}</string>
 	<key>ProgramArguments</key>
 	<array>
+		<string>/usr/bin/env</string>
+		<string>-u</string>
+		<string>CLAUDECODE</string>
+		<string>-u</string>
+		<string>CLAUDE_CODE_SESSION</string>
 		<string>/bin/bash</string>
 		<string>-c</string>
 		<string>{{.Command}}</string>
 	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>{{.EnvPATH}}</string>
+		<key>HOME</key>
+		<string>{{.EnvHOME}}</string>
+	</dict>
 	<key>StartCalendarInterval</key>
 	<array>
 {{- range .Calendars}}
@@ -111,6 +136,8 @@ type plistData struct {
 	Interval   int
 	Calendars  []calendarData
 	LogPath    string
+	EnvPATH    string
+	EnvHOME    string
 }
 
 func Label(name string) string {
@@ -131,6 +158,8 @@ func Generate(name, command string, sched *schedule.Schedule) (string, error) {
 		Label:   Label(name),
 		Command: escapeXML(command),
 		LogPath: LogPath(name),
+		EnvPATH: getUserPATH(),
+		EnvHOME: getUserHOME(),
 	}
 
 	var tmplStr string
@@ -202,6 +231,32 @@ func Remove(name string) error {
 		return fmt.Errorf("failed to remove plist: %w", err)
 	}
 	return nil
+}
+
+func getUserPATH() string {
+	// Try to get the user's full PATH from their login shell
+	// launchd runs with a minimal PATH, so we capture the real one
+	shell := os.Getenv("SHELL")
+	if shell == "" {
+		shell = "/bin/zsh"
+	}
+	out, err := exec.Command(shell, "-l", "-c", "echo $PATH").Output()
+	if err == nil {
+		p := strings.TrimSpace(string(out))
+		if p != "" {
+			return p
+		}
+	}
+	// Fallback: ensure homebrew and local bin are included
+	return "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:" + os.Getenv("HOME") + "/.local/bin"
+}
+
+func getUserHOME() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return os.Getenv("HOME")
+	}
+	return home
 }
 
 func escapeXML(s string) string {
